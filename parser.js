@@ -138,11 +138,15 @@ window.SheetParser = {
         };
 
         const teachers = teacherCols.map((t, idx) => {
-            const quota = quotaRow.values[idx] !== null ? quotaRow.values[idx] : 1.0;
+            const rawPool = poolHoursRow.values[idx];
+            const inferredQuota = (rawPool !== null && mergedRules.fullTimeTargetHours > 0)
+                ? Math.round((rawPool / mergedRules.fullTimeTargetHours) * 100) / 100
+                : 1.0;
+            const quota = quotaRow.values[idx] !== null ? quotaRow.values[idx] : inferredQuota;
             const targetDay = dayNormRow.values[idx] !== null ? dayNormRow.values[idx] : Math.round(quota * mergedRules.fullTimeDayShifts * 10) / 10;
             const targetWeekend = wkndNormRow.values[idx] !== null ? wkndNormRow.values[idx] : Math.round(quota * mergedRules.fullTimeWeekendShifts * 10) / 10;
             const targetTotal = totalNormRow.values[idx] !== null ? totalNormRow.values[idx] : Math.round((targetDay + targetWeekend) * 10) / 10;
-            const targetHours = poolHoursRow.values[idx] !== null ? poolHoursRow.values[idx] : Math.round(quota * mergedRules.fullTimeTargetHours * 10) / 10;
+            const targetHours = rawPool !== null ? rawPool : Math.round(quota * mergedRules.fullTimeTargetHours * 10) / 10;
             return { id: t.id, name: t.id, quota, targetDay, targetWeekend, targetTotal, targetHours };
         });
 

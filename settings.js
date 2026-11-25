@@ -8,9 +8,9 @@ window.APP_SETTINGS = {
             googleSheetCsvUrl: "https://docs.google.com/spreadsheets/d/e/2PACX-1vRRfoAmSRkl8YRmnR2FgwqnTlqYLSH2WkIfEacXovuWA4Jsta1wQ3f9J3YOogn0RrwVJd8Q6h7d7cMn/pub?gid=481169562&single=true&output=csv",
             defaultJsonPath: "./data/efteraar.json",
             rules: {
-                weekdayHours: 7,
+                weekdayHours: 6.5,
                 weekendHours: 12,
-                tripHostHours: 12,
+                tripHostHours: 10,
                 eventHostHours: 7,
                 fullTimeTargetHours: 128,
                 fullTimeDayShifts: 9,
@@ -25,9 +25,9 @@ window.APP_SETTINGS = {
             googleSheetCsvUrl: "https://docs.google.com/spreadsheets/d/e/2PACX-1vRRfoAmSRkl8YRmnR2FgwqnTlqYLSH2WkIfEacXovuWA4Jsta1wQ3f9J3YOogn0RrwVJd8Q6h7d7cMn/pub?gid=350941673&single=true&output=csv",
             defaultJsonPath: "./data/foraar.json",
             rules: {
-                weekdayHours: 7,
+                weekdayHours: 6.5,
                 weekendHours: 12,
-                tripHostHours: 12,
+                tripHostHours: 10,
                 eventHostHours: 7,
                 fullTimeTargetHours: 147,
                 fullTimeDayShifts: 10,
@@ -46,12 +46,9 @@ window.APP_SETTINGS = {
         "å": { label: "Åben / Café", short: "å", colorClass: "cat-open" }
     },
 
-    eventHoursOverrides: {
-        "Fest": 12,
-        "Gallafest": 12,
-        "Introfest": 12,
-        "Cafe": 8
-    },
+    // Tømt for at alle hverdage (også fester) kun tæller 7 t som standard. 
+    // Lang fest-rådighed håndteres via 'Antal' i regnearket i stedet.
+    eventHoursOverrides: {},
 
     externalHostCodes: ["UNG"],
 

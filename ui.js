@@ -10,9 +10,13 @@ window.AppUI = {
     renderAll(state, rules, selectedTeachers, editingActivityId) {
         const stats = window.HostPlanner.computeStats(state, rules);
         this.renderSchedule(state, stats, rules);
-        this.renderCalendarOverview(state, rules);
+        if (typeof this.renderCalendarOverview === "function") {
+            this.renderCalendarOverview(state, rules);
+        }
         this.renderTeachers(state, stats);
-        this.renderYearOverview();
+        if (typeof this.renderYearOverview === "function") {
+            this.renderYearOverview();
+        }
         this.renderActivities(state, rules, selectedTeachers, editingActivityId);
         this.renderAnalysis(state, rules);
         this.renderConfig(state, rules);
@@ -188,6 +192,7 @@ window.AppUI = {
             }
 
             const tr = document.createElement("tr");
+            tr.dataset.date = shift.date;
             if (effReq === 0 && !hasAnySpecialSection) tr.style.opacity = "0.55";
             else if (shift.isWeekend) tr.style.background = "var(--weekend-bg)";
 
@@ -393,8 +398,26 @@ window.AppUI = {
         return html;
     },
 
+    // --- KOMPAKT 2-SPALTET KORT-LAYOUT TIL AKTIVT SEMESTER (RUNDET NED) ---
     renderTeachers(state, stats) {
-        const tbody = document.getElementById("teacher-body");
+        const viewEl = document.getElementById("teachers-semester-view");
+        if (!viewEl) return;
+
+        let container = document.getElementById("teacher-cards-grid");
+        if (!container) {
+            viewEl.innerHTML = `
+                <div class="legend-bar">
+                    <span><strong>Forklaring:</strong></span>
+                    <span><i class="dot dot-day"></i> Dagsvært</span>
+                    <span><i class="dot dot-wknd"></i> Weekend</span>
+                    <span><i class="dot dot-special"></i> Rejse / Arr.</span>
+                    <span style="color:var(--muted)">| Klik på et kort for at fremhæve læreren i Kalenderoverblik</span>
+                </div>
+                <div id="teacher-cards-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 10px; margin-top: 10px;"></div>
+            `;
+            container = document.getElementById("teacher-cards-grid");
+        }
+
         const validDates = state.shifts.map(s => new Date(s.date).getTime()).filter(t => !isNaN(t));
         const minTs = validDates.length ? Math.min(...validDates) : 0;
         const maxTs = validDates.length ? Math.max(...validDates) : 1;
@@ -411,35 +434,39 @@ window.AppUI = {
             }
         });
 
-        tbody.innerHTML = state.teachers.map(t => {
+        container.innerHTML = state.teachers.map(t => {
             const s = stats[t.id];
-            const missingTotal = Math.round((t.targetTotal - s.totalShifts) * 10) / 10;
-            const pct = t.targetTotal > 0 ? Math.min(100, Math.round((s.totalShifts / t.targetTotal) * 100)) : 100;
+            
+            // Brug floor på normerne, så 12.8 bliver 12, og 4.8 bliver 4.
+            const effTargetDay = Math.floor((t.targetDay || 0) + 0.05);
+            const effTargetWknd = Math.floor((t.targetWeekend || 0) + 0.05);
+            const effTargetTotal = effTargetDay + effTargetWknd;
+            
+            const missingTotal = Math.round((effTargetTotal - s.totalShifts) * 10) / 10;
+            const pct = effTargetTotal > 0 ? Math.min(100, Math.round((s.totalShifts / effTargetTotal) * 100)) : 100;
             const over = Boolean(s.removalSuggestion);
 
             const specialParts = [];
-            if (s.tripWeekendShifts > 0 || s.tripDayShifts > 0) specialParts.push(`${s.tripWeekendShifts} wknd, ${s.tripDayShifts} dag`);
+            if (s.tripWeekendShifts > 0 || s.tripDayShifts > 0) specialParts.push(`${s.tripWeekendShifts}w, ${s.tripDayShifts}d`);
             if (s.eventShifts > 0) specialParts.push(`${s.eventShifts} arr.`);
-            const specialTxt = specialParts.length ? specialParts.join("<br>") : "—";
+            const specialTxt = specialParts.length ? specialParts.join(" · ") : "—";
 
-            const cc = s.categoryCounts || {};
-            const catMix = [
-                cc.r ? `${cc.r}r` : null,
-                cc.a ? `${cc.a}a` : null,
-                cc["å"] ? `${cc["å"]}å` : null
-            ].filter(Boolean).join(" · ") || "—";
+            const wc = s.wkndCategoryCounts || { r: 0, a: 0, "å": 0 };
+            const wkndMixHtml = `
+                <span class="badge cat-badge cat-rest" style="padding:0 5px; font-size:10px;" title="Restitution-weekender (r)">${wc.r || 0}r</span>
+                <span class="badge cat-badge cat-act" style="padding:0 5px; font-size:10px;" title="Aktivitets-weekender (a)">${wc.a || 0}a</span>
+                <span class="badge cat-badge cat-open" style="padding:0 5px; font-size:10px;" title="Åbne/Café-weekender (å)">${wc["å"] || 0}å</span>
+            `;
 
-            const statusTxt = missingTotal > 0
-                ? `Mangler <strong>${missingTotal}</strong> vagter`
-                : (missingTotal === 0 ? "✅ I mål" : `<span style="color:var(--err-text); font-weight:700;">⚠️ +${Math.abs(missingTotal)} over norm</span>`);
+            let statusHtml = missingTotal > 0
+                ? `<span class="badge need-partial" style="font-size:11px; padding:1px 7px;">Mangler ${missingTotal}</span>`
+                : (missingTotal === 0
+                    ? `<span class="badge need-ok" style="font-size:11px; padding:1px 7px;">✅ I mål</span>`
+                    : `<span class="badge need-empty" style="font-size:11px; padding:1px 7px;">⚠️ +${Math.abs(missingTotal)} over</span>`);
 
-            let removeActionHtml = "";
             if (s.removalSuggestion && s.removalSuggestion.bestToRemove) {
                 const rem = s.removalSuggestion.bestToRemove;
-                removeActionHtml = `<div class="remove-hint">
-                    Forslag: fjern <strong>${rem.date}</strong> (${rem.weekday})
-                    <button class="btn-inline-danger" onclick="assignHost('${rem.shiftId}', ${rem.slotIndex}, '')">Fjern</button>
-                </div>`;
+                statusHtml += `<button class="btn-inline-danger" style="font-size:10px; padding:1px 6px; margin-left:4px;" onclick="event.stopPropagation(); assignHost('${rem.shiftId}', ${rem.slotIndex}, '')" title="Forslag: fjern ${rem.date}">🗑️ Fjern</button>`;
             }
 
             const markersHtml = s.timelineItems.map(item => {
@@ -450,34 +477,174 @@ window.AppUI = {
             }).join("");
 
             const ticksHtml = monthTicks.map(p => `<span class="timeline-month-tick" style="left:${p}%"></span>`).join("");
+            const barBg = over ? "#dc2626" : (pct >= 98 ? "#16a34a" : "var(--accent)");
 
-            return `<tr>
-                <td><strong>${t.name}</strong></td>
-                <td>${Math.round(t.quota * 100)}%</td>
-                <td>${s.dayShifts} / <strong>${t.targetDay}</strong></td>
-                <td>${s.weekendShifts} / <strong>${t.targetWeekend}</strong></td>
-                <td>${s.fridayShifts} / <strong>${s.targetFridays}</strong></td>
-                <td>${specialTxt}</td>
-                <td><strong>${s.totalShifts}</strong> / ${t.targetTotal}</td>
-                <td>
-                    <div class="progress-bar">
-                        <div class="progress-fill" style="width:${pct}%;${over ? "background:#dc2626" : (pct >= 98 ? "background:#16a34a" : "")}"></div>
+            return `
+            <div class="teacher-card" onclick="if(document.getElementById('cal-highlight-teacher')) { document.getElementById('cal-highlight-teacher').value = '${t.id}'; switchTab('calendar'); document.getElementById('cal-highlight-teacher').dispatchEvent(new Event('change')); }"
+                style="background:var(--card); border:1px solid var(--border); border-radius:8px; padding:9px 12px; cursor:pointer; transition:box-shadow 0.15s; box-shadow:0 1px 2px rgba(0,0,0,0.04);"
+                onmouseover="this.style.boxShadow='0 3px 8px rgba(0,0,0,0.1)'"
+                onmouseout="this.style.boxShadow='0 1px 2px rgba(0,0,0,0.04)'">
+
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:7px;">
+                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                        <strong style="font-size:14px;">${t.name}</strong>
+                        <span style="font-size:11.5px; color:var(--muted);">${Math.round(t.quota * 100)}%</span>
+                        ${statusHtml}
                     </div>
-                    <div class="status-meta">
-                        <span>${statusTxt}</span>
-                        <span>${pct}%</span>
+                    <div style="display:flex; align-items:center; gap:8px;" title="${pct}% af kvote opfyldt">
+                        <div class="progress-bar" style="width:64px; height:5px; margin:0;">
+                            <div class="progress-fill" style="width:${pct}%; background:${barBg};"></div>
+                        </div>
+                        <span style="font-size:13px; font-weight:700; white-space:nowrap;" title="Regnearkets rå norm: ${t.targetTotal}">${s.totalShifts}<span style="color:var(--muted); font-weight:500; font-size:11.5px;">/${effTargetTotal}</span></span>
+                        <span style="font-size:11px; color:var(--muted); white-space:nowrap;">(${s.hours}/${t.targetHours} t)</span>
                     </div>
-                    <div class="status-meta" style="margin-top:2px;">
-                        <span>Kategori-mix: ${catMix}</span>
-                        <span>${s.hours} / ${t.targetHours} t</span>
+                </div>
+
+                <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; font-size:11.5px; color:var(--text); margin-bottom:7px;">
+                    <span title="Regnearkets rå norm: ${t.targetDay}">Dag: <strong>${s.dayShifts}</strong><span style="color:var(--muted)">/${effTargetDay}</span></span>
+                    <span title="Regnearkets rå norm: ${t.targetWeekend}">Wknd: <strong>${s.weekendShifts}</strong><span style="color:var(--muted)">/${effTargetWknd}</span></span>
+                    <span>Fredage: <strong>${s.fridayShifts}</strong></span>
+                    <span>Rejse & Arr.: <strong>${specialTxt}</strong></span>
+                    <span title="Weekend-kategorier">${wkndMixHtml}</span>
+                </div>
+
+                <div class="timeline-track" title="Spredning over perioden (hold musen over markørerne)" style="margin:0;">
+                    ${ticksHtml}
+                    ${markersHtml}
+                </div>
+            </div>`;
+        }).join("");
+    },
+
+    renderCalendarOverview(state, rules) {
+        const grid = document.getElementById("calendar-overview-grid");
+        const titleEl = document.getElementById("cal-overview-title");
+        const teacherSel = document.getElementById("cal-highlight-teacher");
+        const showDetails = document.getElementById("cal-show-details")?.checked ?? true;
+        if (!grid) return;
+
+        if (teacherSel) {
+            const currentVal = teacherSel.value || "all";
+            teacherSel.innerHTML = `<option value="all">👤 Fremhæv lærer: Vis alle</option>` +
+                (state.teachers || []).map(t => `<option value="${t.id}">${t.name} (${Math.round(t.quota * 100)}%)</option>`).join("");
+            if ([...teacherSel.options].some(o => o.value === currentVal)) {
+                teacherSel.value = currentVal;
+            }
+        }
+        const highlightId = teacherSel ? teacherSel.value : "all";
+
+        const monthNames = [
+            "Januar", "Februar", "Marts", "April", "Maj", "Juni",
+            "Juli", "August", "September", "Oktober", "November", "December"
+        ];
+        const dowShort = ["Sø", "Ma", "Ti", "On", "To", "Fr", "Lø"];
+
+        let ymList = [...new Set((state.shifts || []).map(s => s.date.slice(0, 7)))].sort();
+        if (ymList.length === 0) {
+            ymList = state.semester === "efteraar"
+                ? ["2026-08", "2026-09", "2026-10", "2026-11", "2026-12"]
+                : ["2027-01", "2027-02", "2027-03", "2027-04", "2027-05", "2027-06"];
+        }
+
+        const years = [...new Set(ymList.map(ym => ym.slice(0, 4)))];
+        const semLabel = window.APP_SETTINGS?.semesters?.[state.semester]?.label || "";
+        if (titleEl) {
+            titleEl.textContent = `🗓️ ${semLabel} (${years.join(" / ")})`;
+        }
+
+        const shiftMap = new Map((state.shifts || []).map(s => [s.date, s]));
+        grid.style.gridTemplateColumns = `repeat(${Math.min(6, Math.max(1, ymList.length))}, minmax(175px, 1fr))`;
+
+        grid.innerHTML = ymList.map(ym => {
+            const [yStr, mStr] = ym.split("-");
+            const year = parseInt(yStr, 10);
+            const monthIdx = parseInt(mStr, 10) - 1;
+            const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+            const headerLabel = years.length > 1 ? `${monthNames[monthIdx]} ${yStr.slice(2)}` : monthNames[monthIdx];
+
+            let rowsHtml = "";
+            for (let day = 1; day <= 31; day++) {
+                if (day > daysInMonth) {
+                    rowsHtml += `<div class="cal-row cal-empty"></div>`;
+                    continue;
+                }
+
+                const dateStr = `${yStr}-${mStr}-${String(day).padStart(2, "0")}`;
+                const dow = new Date(year, monthIdx, day, 12, 0, 0).getDay();
+                const isWknd = (dow === 0 || dow === 6);
+                const shift = shiftMap.get(dateStr);
+
+                const effReq = shift ? window.HostPlanner.getEffectiveReqHosts(state, shift) : 0;
+                const schoolHosts = shift ? shift.assigned.slice(0, effReq).filter(Boolean) : [];
+                const tripHosts = shift ? (shift.tripSlots || []).map(ts => ts.teacherId).filter(Boolean) : [];
+                const allHostsOnDay = [...schoolHosts, ...tripHosts];
+
+                const dayActivities = (state.activities || []).filter(a => a.type !== "absence" && dateStr >= a.start && dateStr <= a.end);
+
+                const rowClasses = ["cal-row"];
+                if (isWknd) rowClasses.push("cal-weekend");
+                else if (shift && effReq === 0 && tripHosts.length === 0) rowClasses.push("cal-holiday");
+
+                if (highlightId !== "all") {
+                    if (allHostsOnDay.includes(highlightId)) rowClasses.push("cal-highlight");
+                    else rowClasses.push("cal-dimmed");
+                }
+
+                let contentHtml = "";
+                const parts = [];
+
+                if (effReq > 0) {
+                    const missingCount = Math.max(0, effReq - schoolHosts.length);
+                    if (schoolHosts.length > 0) {
+                        parts.push(schoolHosts.join(", "));
+                    }
+                    if (missingCount > 0) {
+                        parts.push(`<span class="cal-hosts-missing">${schoolHosts.length > 0 ? `+${missingCount} mangler` : `Mangler (${missingCount})`}</span>`);
+                    }
+                }
+
+                if (showDetails && tripHosts.length > 0) {
+                    const tripLabel = dayActivities.length > 0 ? dayActivities[0].title : "Rejse/Arr.";
+                    parts.push(`<span class="cal-trip-tag" title="${tripLabel}: ${tripHosts.join(", ")}">🧳 ${tripHosts.join(", ")}</span>`);
+                }
+
+                if (showDetails) {
+                    const extraText = shift?.event || (dayActivities.length > 0 && effReq === 0 && tripHosts.length === 0 ? dayActivities[0].title : "");
+                    if (extraText) {
+                        parts.push(`<span class="cal-event-text">${extraText}</span>`);
+                    }
+                }
+
+                contentHtml = parts.join(" · ");
+
+                const weekHtml = (dow === 1 && shift?.week)
+                    ? `<span class="cal-week-num" title="Uge ${shift.week}">${shift.week}</span>`
+                    : "";
+
+                const tooltipParts = [`${dateStr} (${dowShort[dow]})`];
+                if (shift?.week) tooltipParts.push(`Uge ${shift.week}`);
+                if (schoolHosts.length) tooltipParts.push(`Skolevært: ${schoolHosts.join(", ")}`);
+                if (tripHosts.length) tooltipParts.push(`Rejse/Arr.: ${tripHosts.join(", ")}`);
+                if (shift?.event) tooltipParts.push(shift.event);
+
+                rowsHtml += `
+                    <div class="${rowClasses.join(" ")}" onclick="jumpToShiftDate('${dateStr}')" title="${tooltipParts.join(" · ")}">
+                        <span class="cal-date-cell">
+                            <span class="cal-dow">${dowShort[dow]}</span>
+                            <span class="cal-num">${day}</span>
+                        </span>
+                        <span class="cal-hosts-cell">${contentHtml}</span>
+                        ${weekHtml}
                     </div>
-                    ${removeActionHtml}
-                    <div class="timeline-track" title="Spredning over perioden (hold musen over markørerne)">
-                        ${ticksHtml}
-                        ${markersHtml}
-                    </div>
-                </td>
-            </tr>`;
+                `;
+            }
+
+            return `
+                <div class="cal-month-col">
+                    <div class="cal-month-header">${headerLabel}</div>
+                    ${rowsHtml}
+                </div>
+            `;
         }).join("");
     },
 
@@ -510,7 +677,7 @@ window.AppUI = {
         const snapF = snapshots[semKeys[1]];
 
         if (!snapE && !snapF) {
-            tbodyEl.innerHTML = `<tr><td colspan="10" style="color:var(--muted); padding:16px;">⏳ Indlæser data for begge semestre...</td></tr>`;
+            tbodyEl.innerHTML = `<tr><td colspan="13" style="color:var(--muted); padding:16px;">⏳ Indlæser data for begge semestre...</td></tr>`;
             return;
         }
 
@@ -553,8 +720,6 @@ window.AppUI = {
             const dayE = sE ? sE.dayShifts : 0;
             const wkndE = sE ? sE.weekendShifts : 0;
             const friE = sE ? sE.fridayShifts : 0;
-            const normDayE = tE ? tE.targetDay : 0;
-            const normWkndE = tE ? tE.targetWeekend : 0;
             const hrsE = sE ? Math.round(sE.hours * 10) / 10 : 0;
             const poolE = tE ? Math.round(tE.targetHours * 10) / 10 : 0;
             const bufE = Math.round((poolE - hrsE) * 10) / 10;
@@ -562,8 +727,6 @@ window.AppUI = {
             const dayF = sF ? sF.dayShifts : 0;
             const wkndF = sF ? sF.weekendShifts : 0;
             const friF = sF ? sF.fridayShifts : 0;
-            const normDayF = tF ? tF.targetDay : 0;
-            const normWkndF = tF ? tF.targetWeekend : 0;
             const hrsF = sF ? Math.round(sF.hours * 10) / 10 : 0;
             const poolF = tF ? Math.round(tF.targetHours * 10) / 10 : 0;
             const bufF = Math.round((poolF - hrsF) * 10) / 10;
@@ -597,13 +760,14 @@ window.AppUI = {
                 id,
                 name: (tF || tE)?.name || id,
                 quotaLabel,
-                dayE, wkndE, friE, normDayE, normWkndE, hrsE, poolE, bufE,
-                dayF, wkndF, friF, normDayF, normWkndF, hrsF, poolF, bufF,
+                dayE, wkndE, friE, hrsE, poolE, bufE,
+                dayF, wkndF, friF, hrsF, poolF, bufF,
                 totDay, totWknd, totFri, totShifts, totNormShifts,
                 totHrs, totPool, totBuf
             };
         });
 
+        const totalFriYear = sumFriE + sumFriF;
         const totUsedYear = Math.round((sumUsedE + sumUsedF) * 10) / 10;
         const totPoolYear = Math.round((sumPoolE + sumPoolF) * 10) / 10;
         const totBufYear = Math.round((totPoolYear - totUsedYear) * 10) / 10;
@@ -665,7 +829,7 @@ window.AppUI = {
                     <th rowspan="2" style="width:75px;">Ansæt.</th>
                     <th colspan="3" class="sem-group-hdr">🍂 Efterår (${rulesE.weekdayHours} t hverdag · ${rulesE.weekendHours} t weekend)</th>
                     <th colspan="3" class="sem-group-hdr">🌱 Forår (${rulesF.weekdayHours} t hverdag · ${rulesF.weekendHours} t weekend)</th>
-                    <th colspan="4" class="sem-group-hdr">🧮 Samlet år (Efterår + Forår)</th>
+                    <th colspan="5" class="sem-group-hdr">🧮 Samlet år (Efterår + Forår)</th>
                 </tr>
                 <tr>
                     <th class="sem-group-start">Vagter<br><small>(Dag [fre] · Wknd)</small></th>
@@ -674,7 +838,8 @@ window.AppUI = {
                     <th class="sem-group-start">Vagter<br><small>(Dag [fre] · Wknd)</small></th>
                     <th>Timer / Pulje</th>
                     <th>Buffer</th>
-                    <th class="sem-group-start">Vagter i alt<br><small>(Dag [fre] · Wknd)</small></th>
+                    <th class="sem-group-start">Vagter i alt<br><small>(Dag · Wknd)</small></th>
+                    <th>Fredage<br><small>(Hele året)</small></th>
                     <th>Optalt / Norm</th>
                     <th>Optalt / Pulje</th>
                     <th>Samlet buffer</th>
@@ -695,22 +860,23 @@ window.AppUI = {
                 <td>${r.quotaLabel}</td>
 
                 <td class="sem-group-start">
-                    <strong>${r.dayE}</strong>/${r.normDayE} dag <small style="color:var(--muted)">(${r.friE} fre)</small><br>
-                    <strong>${r.wkndE}</strong>/${r.normWkndE} wknd
+                    <strong>${r.dayE}</strong> dag <small style="color:var(--muted)">(${r.friE} fre)</small><br>
+                    <strong>${r.wkndE}</strong> wknd
                 </td>
                 <td><strong>${r.hrsE}</strong> / ${r.poolE} t</td>
                 <td>${formatBufferPill(r.bufE, YEAR_OVERVIEW_CONFIG.semesterBufferHours)}</td>
 
                 <td class="sem-group-start">
-                    <strong>${r.dayF}</strong>/${r.normDayF} dag <small style="color:var(--muted)">(${r.friF} fre)</small><br>
-                    <strong>${r.wkndF}</strong>/${r.normWkndF} wknd
+                    <strong>${r.dayF}</strong> dag <small style="color:var(--muted)">(${r.friF} fre)</small><br>
+                    <strong>${r.wkndF}</strong> wknd
                 </td>
                 <td><strong>${r.hrsF}</strong> / ${r.poolF} t</td>
                 <td>${formatBufferPill(r.bufF, YEAR_OVERVIEW_CONFIG.semesterBufferHours)}</td>
 
                 <td class="sem-group-start">
-                    <strong>${r.totDay}</strong> dag <small style="color:var(--muted)">(${r.totFri} fre)</small> · <strong>${r.totWknd}</strong> wknd
+                    <strong>${r.totDay}</strong> dag<br><strong>${r.totWknd}</strong> wknd
                 </td>
+                <td><strong>${r.totFri}</strong> fre</td>
                 <td><strong>${r.totShifts}</strong> / ${r.totNormShifts}</td>
                 <td style="min-width:130px;">
                     <div><strong>${r.totHrs}</strong> / ${r.totPool} t <small style="color:var(--muted)">(${pct}%)</small></div>
@@ -734,7 +900,8 @@ window.AppUI = {
                     <td class="sem-group-start">${sumDayF} dag (${sumFriF} fre) · ${sumWkndF} wknd</td>
                     <td>${Math.round(sumUsedF)} / ${Math.round(sumPoolF)} t</td>
                     <td>${bufFAll > 0 ? "+" : ""}${bufFAll} t</td>
-                    <td class="sem-group-start">${sumDayE + sumDayF} dag (${sumFriE + sumFriF} fre) · ${sumWkndE + sumWkndF} wknd</td>
+                    <td class="sem-group-start">${sumDayE + sumDayF} dag · ${sumWkndE + sumWkndF} wknd</td>
+                    <td>${totalFriYear} fre</td>
                     <td>${sumDayE + sumDayF + sumWkndE + sumWkndF} vagter</td>
                     <td>${totUsedYear} / ${totPoolYear} t</td>
                     <td>${totBufYear > 0 ? "+" : ""}${totBufYear} t</td>
@@ -887,141 +1054,6 @@ window.AppUI = {
         }).join("");
     },
 
-    renderCalendarOverview(state, rules) {
-        const grid = document.getElementById("calendar-overview-grid");
-        const titleEl = document.getElementById("cal-overview-title");
-        const teacherSel = document.getElementById("cal-highlight-teacher");
-        const showDetails = document.getElementById("cal-show-details")?.checked ?? true;
-        if (!grid) return;
-
-        // Opdater lærer-dropdown uden at miste det aktuelle valg
-        if (teacherSel) {
-            const currentVal = teacherSel.value || "all";
-            teacherSel.innerHTML = `<option value="all">👤 Fremhæv lærer: Vis alle</option>` +
-                (state.teachers || []).map(t => `<option value="${t.id}">${t.name} (${Math.round(t.quota * 100)}%)</option>`).join("");
-            if ([...teacherSel.options].some(o => o.value === currentVal)) {
-                teacherSel.value = currentVal;
-            }
-        }
-        const highlightId = teacherSel ? teacherSel.value : "all";
-
-        const monthNames = [
-            "Januar", "Februar", "Marts", "April", "Maj", "Juni",
-            "Juli", "August", "September", "Oktober", "November", "December"
-        ];
-        const dowShort = ["Sø", "Ma", "Ti", "On", "To", "Fr", "Lø"];
-
-        // Find månederne i det aktive semester
-        let ymList = [...new Set((state.shifts || []).map(s => s.date.slice(0, 7)))].sort();
-        if (ymList.length === 0) {
-            ymList = state.semester === "efteraar"
-                ? ["2026-08", "2026-09", "2026-10", "2026-11", "2026-12"]
-                : ["2027-01", "2027-02", "2027-03", "2027-04", "2027-05", "2027-06"];
-        }
-
-        const years = [...new Set(ymList.map(ym => ym.slice(0, 4)))];
-        const semLabel = window.APP_SETTINGS?.semesters?.[state.semester]?.label || "";
-        if (titleEl) {
-            titleEl.textContent = `🗓️ ${semLabel} (${years.join(" / ")})`;
-        }
-
-        const shiftMap = new Map((state.shifts || []).map(s => [s.date, s]));
-        grid.style.gridTemplateColumns = `repeat(${Math.min(6, Math.max(1, ymList.length))}, minmax(175px, 1fr))`;
-
-        grid.innerHTML = ymList.map(ym => {
-            const [yStr, mStr] = ym.split("-");
-            const year = parseInt(yStr, 10);
-            const monthIdx = parseInt(mStr, 10) - 1;
-            const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
-            const headerLabel = years.length > 1 ? `${monthNames[monthIdx]} ${yStr.slice(2)}` : monthNames[monthIdx];
-
-            let rowsHtml = "";
-            for (let day = 1; day <= 31; day++) {
-                if (day > daysInMonth) {
-                    rowsHtml += `<div class="cal-row cal-empty"></div>`;
-                    continue;
-                }
-
-                const dateStr = `${yStr}-${mStr}-${String(day).padStart(2, "0")}`;
-                const dow = new Date(year, monthIdx, day, 12, 0, 0).getDay();
-                const isWknd = (dow === 0 || dow === 6);
-                const shift = shiftMap.get(dateStr);
-
-                const effReq = shift ? window.HostPlanner.getEffectiveReqHosts(state, shift) : 0;
-                const schoolHosts = shift ? shift.assigned.slice(0, effReq).filter(Boolean) : [];
-                const tripHosts = shift ? (shift.tripSlots || []).map(ts => ts.teacherId).filter(Boolean) : [];
-                const allHostsOnDay = [...schoolHosts, ...tripHosts];
-
-                const dayActivities = (state.activities || []).filter(a => a.type !== "absence" && dateStr >= a.start && dateStr <= a.end);
-
-                const rowClasses = ["cal-row"];
-                if (isWknd) rowClasses.push("cal-weekend");
-                else if (shift && effReq === 0 && tripHosts.length === 0) rowClasses.push("cal-holiday");
-
-                if (highlightId !== "all") {
-                    if (allHostsOnDay.includes(highlightId)) rowClasses.push("cal-highlight");
-                    else rowClasses.push("cal-dimmed");
-                }
-
-                // Indhold i cellen
-                let contentHtml = "";
-                const parts = [];
-
-                if (effReq > 0) {
-                    const missingCount = Math.max(0, effReq - schoolHosts.length);
-                    if (schoolHosts.length > 0) {
-                        parts.push(schoolHosts.join(", "));
-                    }
-                    if (missingCount > 0) {
-                        parts.push(`<span class="cal-hosts-missing">${schoolHosts.length > 0 ? `+${missingCount} mangler` : `Mangler (${missingCount})`}</span>`);
-                    }
-                }
-
-                if (showDetails && tripHosts.length > 0) {
-                    const tripLabel = dayActivities.length > 0 ? dayActivities[0].title : "Rejse/Arr.";
-                    parts.push(`<span class="cal-trip-tag" title="${tripLabel}: ${tripHosts.join(", ")}">🧳 ${tripHosts.join(", ")}</span>`);
-                }
-
-                if (showDetails) {
-                    const extraText = shift?.event || (dayActivities.length > 0 && effReq === 0 && tripHosts.length === 0 ? dayActivities[0].title : "");
-                    if (extraText) {
-                        parts.push(`<span class="cal-event-text">${extraText}</span>`);
-                    }
-                }
-
-                contentHtml = parts.join(" · ");
-
-                const weekHtml = (dow === 1 && shift?.week)
-                    ? `<span class="cal-week-num" title="Uge ${shift.week}">${shift.week}</span>`
-                    : "";
-
-                const tooltipParts = [`${dateStr} (${dowShort[dow]})`];
-                if (shift?.week) tooltipParts.push(`Uge ${shift.week}`);
-                if (schoolHosts.length) tooltipParts.push(`Skolevært: ${schoolHosts.join(", ")}`);
-                if (tripHosts.length) tooltipParts.push(`Rejse/Arr.: ${tripHosts.join(", ")}`);
-                if (shift?.event) tooltipParts.push(shift.event);
-
-                rowsHtml += `
-                    <div class="${rowClasses.join(" ")}" onclick="jumpToShiftDate('${dateStr}')" title="${tooltipParts.join(" · ")}">
-                        <span class="cal-date-cell">
-                            <span class="cal-dow">${dowShort[dow]}</span>
-                            <span class="cal-num">${day}</span>
-                        </span>
-                        <span class="cal-hosts-cell">${contentHtml}</span>
-                        ${weekHtml}
-                    </div>
-                `;
-            }
-
-            return `
-                <div class="cal-month-col">
-                    <div class="cal-month-header">${headerLabel}</div>
-                    ${rowsHtml}
-                </div>
-            `;
-        }).join("");
-    },
-
     renderAnalysis(state, rules) {
         const kpiEl = document.getElementById("analysis-kpis");
         const underEl = document.getElementById("analysis-under-norm");
@@ -1062,8 +1094,8 @@ window.AppUI = {
             </div>
         `;
 
-        if (friInfoEl && s.fridaysPerFullTime !== undefined) {
-            friInfoEl.textContent = `📅 Fredagskvote: ${s.totalFridaySlots} fredagsvagter ÷ ${s.totalQuota} årsværk ≈ ${s.fridaysPerFullTime} fredage pr. 100%-stilling`;
+        if (friInfoEl && s.totalFridaySlots !== undefined) {
+            friInfoEl.textContent = `📅 Samlet antal fredagsvagter i perioden: ${s.totalFridaySlots} (fordelt på ${s.totalQuota} årsværk)`;
         }
 
         if (underEl) {
@@ -1157,7 +1189,7 @@ window.AppUI = {
             return `<tr>
                 <td><strong>${t.name}</strong> <small style="color:var(--muted)">(${Math.round(t.quota * 100)}%)</small></td>
                 <td>${st.totalShifts} / ${t.targetTotal} ${normTxt}</td>
-                <td><strong>${st.fridayShifts}</strong> / ${st.targetFridays}</td>
+                <td><strong>${st.fridayShifts}</strong> fre</td>
                 <td>${gapTxt}</td>
                 <td>${row.avgGap !== null ? `${row.avgGap} dage` : "—"}</td>
                 <td>${wkndProfileTxt}</td>
