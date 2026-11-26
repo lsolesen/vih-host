@@ -19,16 +19,7 @@
             </div>
             <div class="actions">
                 <button class="btn btn-primary" onclick="syncFromGoogleSheet()" title="Hent de nyeste ønsker og normer fra Google Sheets (bevarer låste vagter 🔒)">🔄 Opdater fra regneark</button>
-                <label class="btn btn-secondary file-upload" title="Indlæs en lokal CSV-fil fra regnearket">
-                    📄 Importer CSV
-                    <input type="file" id="csv-file" accept=".csv" onchange="handleCsvUpload(event)">
-                </label>
-                <button class="btn btn-secondary" onclick="exportJson()" title="Gem hele planen som JSON-fil">💾 Eksporter JSON</button>
-                <label class="btn btn-secondary file-upload" title="Indlæs en tidligere gemt JSON-fil">
-                    📂 Importer JSON
-                    <input type="file" id="json-file" accept=".json" onchange="handleJsonUpload(event)">
-                </label>
-                <button class="btn btn-danger" onclick="resetStorage()" title="Nulstil lokal arbejdskopi">Nulstil</button>
+                <button class="btn btn-secondary" onclick="resetStorage()" title="Slet lokale ændringer i browseren og genindlæs serverens opsætning + plan-fil">↺ Genindlæs fra filer</button>
             </div>
         </header>
 
@@ -38,7 +29,7 @@
             <button class="tab" data-tab="teachers" onclick="switchTab('teachers')">👥 Læreroverblik & Fordeling</button>
             <button class="tab" data-tab="activities" onclick="switchTab('activities')">🧳 Skolerejser & Arrangementer <span id="activity-count-badge" class="pill-count">0</span></button>
             <button class="tab" data-tab="analysis" onclick="switchTab('analysis')">🔍 Analyse <span id="analysis-issue-badge" class="pill-count">0</span></button>
-            <button class="tab" data-tab="config" onclick="switchTab('config')">⚙️ Regler & Eksport</button>
+            <button class="tab" data-tab="config" onclick="switchTab('config')">⚙️ Regler & Filer</button>
         </nav>
 
         <!-- FANE 1: VAGTPLAN -->
@@ -66,7 +57,8 @@
                 <div class="toolbar-right">
                     <button class="btn btn-primary" onclick="generateOptimalDraft()" title="Udfylder alle ulåste vagter bedst muligt ud fra kvote, ønsker og spredning">✨ Generer optimalt udkast</button>
                     <button class="btn btn-secondary" onclick="clearUnlockedDrafts()" title="Fjerner alle ulåste vagter men beholder låste 🔒">🧹 Ryd ulåste</button>
-                    <button class="btn btn-secondary" onclick="lockAllAssigned()" title="Låser alle aktuelt tildelte værter fast">🔒 Lås alle tildelte</button>
+                    <button class="btn btn-secondary" onclick="lockAllAssigned()" title="Låser alle aktuelt tildelte værter fast i browseren">🔒 Lås alle</button>
+                    <button class="btn btn-secondary" onclick="unlockAllAssigned()" title="Låser alle vagter op i browseren, så du kan generere et nyt udkast">🔓 Lås alle op</button>
                 </div>
             </div>
 
@@ -86,7 +78,7 @@
             </div>
         </section>
 
-        <!-- FANE 1B: KOMPAKT KALENDEROVERBLIK (1 SIDE) -->
+        <!-- FANE 1B: KOMPAKT KALENDEROVERBLIK -->
         <section id="tab-calendar" class="tab-content">
             <div class="toolbar no-print">
                 <div class="toolbar-left">
@@ -128,35 +120,8 @@
                 </div>
             </div>
 
-            <!-- VISNING A: AKTIVT SEMESTER -->
-            <div id="teachers-semester-view">
-                <div class="legend-bar">
-                    <span><strong>Forklaring:</strong></span>
-                    <span><i class="dot dot-day"></i> Dagsvært</span>
-                    <span><i class="dot dot-wknd"></i> Weekend</span>
-                    <span><i class="dot dot-special"></i> Skolerejse / Arrangement</span>
-                    <span style="color:var(--muted)">| Tallene viser: Optalt / Norm fra regneark</span>
-                </div>
-                <div class="table-wrapper">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th style="width: 75px;">Lærer</th>
-                                <th style="width: 75px;">Ansæt.</th>
-                                <th style="width: 105px;">Dagsvagter<br><small>(Optalt / Norm)</small></th>
-                                <th style="width: 115px;">Weekend<br><small>(Optalt / Norm)</small></th>
-                                <th style="width: 105px;">Fredage<br><small>(Optalt / Mål)</small></th>
-                                <th style="width: 135px;">Rejse & Arr.<br><small>(Tilknyttet)</small></th>
-                                <th style="width: 115px;">I alt<br><small>(Optalt / Norm)</small></th>
-                                <th style="min-width: 250px;">Status & Spredning i perioden</th>
-                            </tr>
-                        </thead>
-                        <tbody id="teacher-body"></tbody>
-                    </table>
-                </div>
-            </div>
+            <div id="teachers-semester-view"></div>
 
-            <!-- VISNING B: SAMLET ÅRSOVERSIGT (EFTERÅR + FORÅR) -->
             <div id="teachers-year-view" style="display:none;">
                 <div class="kpi-grid" id="year-overview-kpis"></div>
                 <div class="rate-info-bar" id="year-rate-info"></div>
@@ -266,7 +231,6 @@
         <section id="tab-analysis" class="tab-content">
             <div class="kpi-grid" id="analysis-kpis"></div>
 
-            <!-- Pulje af lærere under norm -->
             <div class="card" style="margin-bottom: 16px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
                     <h2 style="font-size: 16px; margin:0;">🙋 Pulje: Lærere under norm (indgår først til at løse udfordringer)</h2>
@@ -275,7 +239,6 @@
                 <div id="analysis-under-norm"></div>
             </div>
 
-            <!-- Fund & konkrete forslag med checkbox -->
             <div class="card" style="margin-bottom: 16px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
                     <h2 style="font-size: 16px; margin:0;">🔍 Fund & konkrete løsningsforslag</h2>
@@ -306,42 +269,60 @@
             </div>
         </section>
 
-        <!-- FANE 5: REGLER & EKSPORT -->
+        <!-- FANE 5: REGLER & FILER (OPDELT I OPSÆTNING VS. VAGTPLAN) -->
         <section id="tab-config" class="tab-content">
-            <div class="grid-2">
+            <div class="grid-2" style="margin-bottom: 16px;">
+                <!-- FIL 1: VAGTFORSLAGET (plan_efteraar.json / plan_foraar.json) -->
                 <div class="card">
-                    <h2>Timetakster & regler for <span id="config-sem-label"></span></h2>
-                    <p class="hint">Standardværdier indlæses fra <code>settings.js</code> og regnearket. Her kan du justere takster og hvile-regler for det aktive semester.</p>
-                    <div class="form-grid">
-                        <div class="form-field"><label>Dagvært (timer)</label><input type="number" id="rule-weekday-hrs" step="0.5"></div>
-                        <div class="form-field"><label>Weekendvært (timer)</label><input type="number" id="rule-weekend-hrs" step="0.5"></div>
-                        <div class="form-field"><label>Rejse-weekendvært (timer)</label><input type="number" id="rule-trip-hrs" step="0.5"></div>
-                        <div class="form-field"><label>Arrangementsvært (timer)</label><input type="number" id="rule-event-hrs" step="0.5"></div>
-                        <div class="form-field"><label>Min. hviledage mellem vagter</label><input type="number" id="rule-rest-days"></div>
-                        <div class="form-field"><label>Standard rejse-buffer (dage)</label><input type="number" id="rule-trip-buffer"></div>
-                    </div>
-                    <div style="margin-top:14px; display:flex; gap:8px; flex-wrap:wrap;">
-                        <button class="btn btn-primary" onclick="saveCentralRules()">💾 Gem regler for semester</button>
-                        <button class="btn btn-secondary" onclick="exportSettingsJsFile()">⬇️ Download opdateret settings.js</button>
+                    <h2>1. Vagtplan / Forslag (<code id="config-plan-path">data/plan_foraar.json</code>)</h2>
+                    <p class="hint">
+                        Indeholder <strong>kun de tildelte værtsskaber</strong>. Læg filen i <code>data/</code> på hjemmesiden, så vises dit forslag låst fast for alle, der åbner siden – uden at røre din årsopsætning eller Google Sheet.
+                    </p>
+                    <textarea id="plan-json-editor" rows="12" spellcheck="false"></textarea>
+                    <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap;">
+                        <button class="btn btn-primary" onclick="exportPlanJson(true)" title="Låser alle aktuelt tildelte vagter (inkl. udkast ✨) og gemmer plan-filen">
+                            🔒 Lås udkast & gem <span id="btn-plan-filename">plan_foraar.json</span>
+                        </button>
+                        <button class="btn btn-secondary" onclick="exportPlanJson(false)" title="Gemmer kun vagter med hængelås 🔒">
+                            💾 Gem kun låste (🔒)
+                        </button>
+                        <button class="btn btn-secondary" onclick="copyPlanJsonToClipboard()">📋 Kopier</button>
+                        <button class="btn btn-secondary" onclick="applyPlanJsonFromEditor()">✅ Anvend fra felt</button>
                     </div>
                 </div>
 
+                <!-- FIL 2: ÅRSOPSÆTNINGEN (efteraar.json / foraar.json) -->
                 <div class="card">
-                    <h2>Hurtig JSON-redigering (Skolerejser & Arrangementer)</h2>
-                    <p class="hint">Rediger listen direkte i JSON-format, eller kopiér den til <code>settings.js</code>.</p>
-                    <textarea id="activities-json-editor" rows="12"></textarea>
-                    <div style="margin-top:8px;">
-                        <button class="btn btn-primary" onclick="applyActivitiesJson()">✅ Anvend JSON</button>
+                    <h2>2. Semesteropsætning (<code id="config-setup-path">data/foraar.json</code>)</h2>
+                    <p class="hint">
+                        Indeholder <strong>kun rammerne for semestret</strong> (skolerejser, arrangementer, buffere og evt. timeregler) – helt adskilt fra selve vagtplanen.
+                    </p>
+                    <textarea id="setup-json-editor" rows="12" spellcheck="false"></textarea>
+                    <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap;">
+                        <button class="btn btn-primary" onclick="exportSetupJson()" title="Gemmer rejser, arrangementer og regler til efteraar.json / foraar.json">
+                            💾 Gem <span id="btn-setup-filename">foraar.json</span>
+                        </button>
+                        <button class="btn btn-secondary" onclick="copySetupJsonToClipboard()">📋 Kopier</button>
+                        <button class="btn btn-secondary" onclick="applySetupJsonFromEditor()">✅ Anvend fra felt</button>
                     </div>
                 </div>
             </div>
 
-            <div class="card" style="margin-top: 16px;">
-                <h2>Komplet semester-data (JSON)</h2>
-                <p class="hint">Gemmes via "Eksporter JSON" i toppen (gem fx som <code>data/efteraar.json</code> eller <code>data/foraar.json</code>).</p>
-                <textarea id="json-preview" rows="10" readonly></textarea>
-                <div style="margin-top:8px;">
-                    <button class="btn btn-secondary" onclick="copyJsonToClipboard()">📋 Kopier JSON</button>
+            <!-- KORT 3: TIMETAKSTER & SETTINGS.JS -->
+            <div class="card">
+                <h2>3. Timetakster, hvile-regler & <code>settings.js</code> (<span id="config-sem-label"></span>)</h2>
+                <p class="hint">Standardværdier indlæses fra <code>settings.js</code> og regnearket. Du kan også downloade en opdateret <code>settings.js</code> direkte.</p>
+                <div class="form-grid">
+                    <div class="form-field"><label>Dagvært (timer)</label><input type="number" id="rule-weekday-hrs" step="0.5"></div>
+                    <div class="form-field"><label>Weekendvært (timer)</label><input type="number" id="rule-weekend-hrs" step="0.5"></div>
+                    <div class="form-field"><label>Rejse-weekendvært (timer)</label><input type="number" id="rule-trip-hrs" step="0.5"></div>
+                    <div class="form-field"><label>Arrangementsvært (timer)</label><input type="number" id="rule-event-hrs" step="0.5"></div>
+                    <div class="form-field"><label>Min. hviledage mellem vagter</label><input type="number" id="rule-rest-days"></div>
+                    <div class="form-field"><label>Standard rejse-buffer (dage)</label><input type="number" id="rule-trip-buffer"></div>
+                </div>
+                <div style="margin-top:14px; display:flex; gap:8px; flex-wrap:wrap;">
+                    <button class="btn btn-primary" onclick="saveCentralRules()">💾 Opdater regler for semester</button>
+                    <button class="btn btn-secondary" onclick="exportSettingsJsFile()">⬇️ Download settings.js</button>
                 </div>
             </div>
         </section>

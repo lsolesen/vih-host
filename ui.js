@@ -388,8 +388,18 @@ window.AppUI = {
             <option value="">▾ Vælg skolevært...</option>
             ${candidates.map(c => {
                 const distLabel = c.minDistance === 999 ? "fri" : `${c.minDistance}d`;
-                const missTxt = c.wouldGoOver ? `⚠️ +${Math.abs(c.missingTotal - 1)} over norm` : `mangler ${c.missingTotal}`;
-                const flag = c.isYes ? "⭐ " : (c.wouldGoOver || c.isNo ? "⚠️ " : (c.activityNote ? "🧳 " : ""));
+                let missTxt = "";
+                if (c.missingTotal > 0) {
+                    const typeCapHit = (!shift.isWeekend && c.missingDay <= 0) || (shift.isWeekend && c.missingWknd <= 0);
+                    missTxt = typeCapHit
+                        ? `mangler ${c.missingTotal}, men ${shift.isWeekend ? "wknd" : "dag"} i mål`
+                        : `mangler ${c.missingTotal} (${c.missingDay}d, ${c.missingWknd}w)`;
+                } else if (c.missingTotal === 0) {
+                    missTxt = `i mål (vil gå +1 over)`;
+                } else {
+                    missTxt = `allerede +${Math.abs(c.missingTotal)} over norm`;
+                }
+                const flag = c.isYes ? "⭐ " : (c.isNo ? "🚫 " : (c.wouldGoOver || c.wouldExceedDay || c.wouldExceedWknd ? "⚠️ " : (c.activityNote ? "🧳 " : "")));
                 return `<option value="${c.teacher.id}">${flag}${c.teacher.id} (${distLabel} · ${missTxt})</option>`;
             }).join("")}
             ${window.APP_SETTINGS.externalHostCodes.map(code => `<option value="${code}">👤 ${code} (Ekstern)</option>`).join("")}
@@ -398,13 +408,14 @@ window.AppUI = {
         return html;
     },
 
-    // --- KOMPAKT 2-SPALTET KORT-LAYOUT TIL AKTIVT SEMESTER (RUNDET NED) ---
+// --- KOMPAKT 2-SPALTET KORT-LAYOUT + ØNSKE-STATISTIK ---
     renderTeachers(state, stats) {
         const viewEl = document.getElementById("teachers-semester-view");
         if (!viewEl) return;
 
         let container = document.getElementById("teacher-cards-grid");
-        if (!container) {
+        let wishStatsBox = document.getElementById("teacher-wish-stats-bar");
+        if (!container || !wishStatsBox) {
             viewEl.innerHTML = `
                 <div class="legend-bar">
                     <span><strong>Forklaring:</strong></span>
@@ -413,9 +424,44 @@ window.AppUI = {
                     <span><i class="dot dot-special"></i> Rejse / Arr.</span>
                     <span style="color:var(--muted)">| Klik på et kort for at fremhæve læreren i Kalenderoverblik</span>
                 </div>
+                <div id="teacher-wish-stats-bar" style="background:var(--card); border:1px solid var(--border); border-radius:8px; padding:8px 12px; margin-top:8px; font-size:12px;"></div>
                 <div id="teacher-cards-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 10px; margin-top: 10px;"></div>
             `;
             container = document.getElementById("teacher-cards-grid");
+            wishStatsBox = document.getElementById("teacher-wish-stats-bar");
+        }
+
+        // Opbyg statistik for lærere der har ønsket bestemte dage ('o')
+        const wishTeachers = state.teachers
+            .map(t => ({ t, s: stats[t.id] }))
+            .filter(x => x.s && x.s.wishYesTotal > 0)
+            .sort((a, b) => b.s.wishYesGranted - a.s.wishYesGranted || b.s.wishYesTotal - a.s.wishYesTotal);
+
+        const totalGranted = wishTeachers.reduce((sum, x) => sum + x.s.wishYesGranted, 0);
+        const teachersWithAtLeastOne = wishTeachers.filter(x => x.s.wishYesGranted > 0).length;
+
+        if (wishTeachers.length === 0) {
+            wishStatsBox.innerHTML = `<span style="color:var(--muted)">⭐ Ingen 'o'-ønsker registreret i dette semester.</span>`;
+        } else {
+            const pillsHtml = wishTeachers.map(({ t, s }) => {
+                const got = s.wishYesGranted;
+                const tot = s.wishYesTotal;
+                const bg = got > 0 ? "var(--ok-bg)" : "var(--warn-bg)";
+                const col = got > 0 ? "var(--ok-text)" : "var(--warn-text)";
+                const tooltip = got > 0
+                    ? `Fik ønsket vagt på: ${s.wishYesGrantedDates.join(", ")} (${got} ud af ${tot} ønskede dage)`
+                    : `Ingen opfyldte ud af ${tot} ønskede 'o'-dage`;
+                return `<span class="badge" style="background:${bg}; color:${col}; padding:2px 7px; font-size:11px;" title="${tooltip}">
+                    <strong>${t.name}</strong>: ${got} <span style="opacity:0.75;">(af ${tot})</span>
+                </span>`;
+            }).join(" ");
+
+            wishStatsBox.innerHTML = `
+                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+                    <span style="margin-right:4px;"><strong>⭐ Opfyldte 'o'-ønsker:</strong> ${totalGranted} vagter fordelt på ${teachersWithAtLeastOne}/${wishTeachers.length} lærere med ønsker:</span>
+                    ${pillsHtml}
+                </div>
+            `;
         }
 
         const validDates = state.shifts.map(s => new Date(s.date).getTime()).filter(t => !isNaN(t));
@@ -436,12 +482,10 @@ window.AppUI = {
 
         container.innerHTML = state.teachers.map(t => {
             const s = stats[t.id];
-            
-            // Brug floor på normerne, så 12.8 bliver 12, og 4.8 bliver 4.
             const effTargetDay = Math.floor((t.targetDay || 0) + 0.05);
             const effTargetWknd = Math.floor((t.targetWeekend || 0) + 0.05);
             const effTargetTotal = effTargetDay + effTargetWknd;
-            
+
             const missingTotal = Math.round((effTargetTotal - s.totalShifts) * 10) / 10;
             const pct = effTargetTotal > 0 ? Math.min(100, Math.round((s.totalShifts / effTargetTotal) * 100)) : 100;
             const over = Boolean(s.removalSuggestion);
@@ -450,6 +494,10 @@ window.AppUI = {
             if (s.tripWeekendShifts > 0 || s.tripDayShifts > 0) specialParts.push(`${s.tripWeekendShifts}w, ${s.tripDayShifts}d`);
             if (s.eventShifts > 0) specialParts.push(`${s.eventShifts} arr.`);
             const specialTxt = specialParts.length ? specialParts.join(" · ") : "—";
+
+            const wishCardHtml = s.wishYesTotal > 0
+                ? `<span title="Fik ønsket vagt på: ${s.wishYesGrantedDates.join(", ") || "ingen"}">⭐ <strong>${s.wishYesGranted}</strong><span style="color:var(--muted)">/${s.wishYesTotal}</span></span>`
+                : `<span style="color:var(--muted)" title="Ingen 'o'-ønsker sat">⭐ —</span>`;
 
             const wc = s.wkndCategoryCounts || { r: 0, a: 0, "å": 0 };
             const wkndMixHtml = `
@@ -503,8 +551,9 @@ window.AppUI = {
                 <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; font-size:11.5px; color:var(--text); margin-bottom:7px;">
                     <span title="Regnearkets rå norm: ${t.targetDay}">Dag: <strong>${s.dayShifts}</strong><span style="color:var(--muted)">/${effTargetDay}</span></span>
                     <span title="Regnearkets rå norm: ${t.targetWeekend}">Wknd: <strong>${s.weekendShifts}</strong><span style="color:var(--muted)">/${effTargetWknd}</span></span>
-                    <span>Fredage: <strong>${s.fridayShifts}</strong></span>
-                    <span>Rejse & Arr.: <strong>${specialTxt}</strong></span>
+                    <span>Fre: <strong>${s.fridayShifts}</strong></span>
+                    ${wishCardHtml}
+                    <span>Rejse/Arr: <strong>${specialTxt}</strong></span>
                     <span title="Weekend-kategorier">${wkndMixHtml}</span>
                 </div>
 
@@ -735,7 +784,9 @@ window.AppUI = {
             const totWknd = wkndE + wkndF;
             const totFri = friE + friF;
             const totShifts = totDay + totWknd;
-            const totNormShifts = Math.round(((tE?.targetTotal || 0) + (tF?.targetTotal || 0)) * 10) / 10;
+            const normE = tE ? (Math.floor((tE.targetDay || 0) + 0.05) + Math.floor((tE.targetWeekend || 0) + 0.05)) : 0;
+            const normF = tF ? (Math.floor((tF.targetDay || 0) + 0.05) + Math.floor((tF.targetWeekend || 0) + 0.05)) : 0;
+            const totNormShifts = normE + normF;
 
             const totHrs = Math.round((hrsE + hrsF) * 10) / 10;
             const totPool = Math.round((poolE + poolF) * 10) / 10;
@@ -1200,7 +1251,18 @@ window.AppUI = {
     },
 
     renderConfig(state, rules) {
-        document.getElementById("config-sem-label").textContent = window.APP_SETTINGS.semesters[state.semester].label;
+        const semCfg = window.APP_SETTINGS.semesters[state.semester] || {};
+        const setupPath = (semCfg.setupJsonPath || semCfg.defaultJsonPath || `./data/${state.semester}.json`).replace("./", "");
+        const planPath = (semCfg.planJsonPath || `./data/plan_${state.semester}.json`).replace("./", "");
+        const setupFile = setupPath.split("/").pop();
+        const planFile = planPath.split("/").pop();
+
+        document.getElementById("config-sem-label").textContent = semCfg.label || state.semester;
+        if (document.getElementById("config-plan-path")) document.getElementById("config-plan-path").textContent = planPath;
+        if (document.getElementById("config-setup-path")) document.getElementById("config-setup-path").textContent = setupPath;
+        if (document.getElementById("btn-plan-filename")) document.getElementById("btn-plan-filename").textContent = planFile;
+        if (document.getElementById("btn-setup-filename")) document.getElementById("btn-setup-filename").textContent = setupFile;
+
         document.getElementById("rule-weekday-hrs").value = rules.weekdayHours;
         document.getElementById("rule-weekend-hrs").value = rules.weekendHours;
         document.getElementById("rule-trip-hrs").value = rules.tripHostHours;
@@ -1208,14 +1270,14 @@ window.AppUI = {
         document.getElementById("rule-rest-days").value = rules.minRestDaysBetweenShifts;
         document.getElementById("rule-trip-buffer").value = rules.defaultTripBufferDays;
 
-        const compactActivities = window.compactActivitiesForJson
-            ? window.compactActivitiesForJson(state.activities, rules)
-            : state.activities;
-        document.getElementById("activities-json-editor").value = JSON.stringify(compactActivities, null, 2);
+        const planEditor = document.getElementById("plan-json-editor");
+        if (planEditor && window.buildPlanPayload) {
+            planEditor.value = JSON.stringify(window.buildPlanPayload(state, true), null, 2);
+        }
 
-        const exportPreview = window.buildExportPayload
-            ? window.buildExportPayload(state, rules)
-            : state;
-        document.getElementById("json-preview").value = JSON.stringify(exportPreview, null, 2);
+        const setupEditor = document.getElementById("setup-json-editor");
+        if (setupEditor && window.buildSetupPayload) {
+            setupEditor.value = JSON.stringify(window.buildSetupPayload(state, rules), null, 2);
+        }
     }
 };
