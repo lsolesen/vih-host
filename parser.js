@@ -213,8 +213,7 @@ window.SheetParser = {
                 reqHosts = sheetAssigned.length;
             } else if (/^\d+$/.test(rawCount)) {
                 const parsedNum = parseInt(rawCount, 10);
-                const adjustedSchoolNeed = Math.max(0, parsedNum - allSheetTripHosts.length);
-                reqHosts = Math.max(adjustedSchoolNeed, sheetAssigned.length);
+                reqHosts = Math.max(parsedNum, sheetAssigned.length);
             } else {
                 reqHosts = Math.max(1, sheetAssigned.length);
             }
